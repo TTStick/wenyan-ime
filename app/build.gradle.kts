@@ -114,10 +114,9 @@ android {
         testInstrumentationRunner = if (providers.gradleProperty("uiRenderingOnly").orNull == "true")
             "com.kingzcheung.xime.ui.UiRenderingTestRunner" else "androidx.test.runner.AndroidJUnitRunner"
 
-        // NDK 配置
-        ndk {
-            abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
-        }
+        // 温言：目标机只有 arm64（骁龙 8 Elite Gen 5 与 Apple Silicon 模拟器），
+        // 只编一个 ABI，原生库编译时间约为原来的四分之一。ABI 只在下方 splits 里声明：
+        // AGP 9.1 不允许 ndk.abiFilters 与 splits.abi 同时出现同一个 ABI。
 
         // 构建信息
         buildConfigField("String", "GIT_HASH", "\"${getGitHash()}\"")
@@ -285,8 +284,8 @@ android {
         abi {
             isEnable = true
             reset()
-            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
-            isUniversalApk = true
+            include("arm64-v8a")
+            isUniversalApk = false
         }
     }
 }
