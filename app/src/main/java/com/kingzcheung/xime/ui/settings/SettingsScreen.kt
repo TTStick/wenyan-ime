@@ -130,6 +130,7 @@ fun SettingsScreen(
             }
         }
         composable(SettingsRoutes.TypingStats) { TypingStatsScreen { navController.popBackStack() } }
+        composable(SettingsRoutes.Wenyan) { WenyanSettingsContent { navController.popBackStack() } }
         composable(SettingsRoutes.HardwareKeyboard) { HardwareKeyboardSettingsContent { navController.popBackStack() } }
         composable("languages") {
             LanguageSettingsContent(onBack = { navController.popBackStack() },

@@ -351,6 +351,18 @@ fun SettingsMainContent(
                         thickness = 0.5.dp,
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                     )
+                    SettingsItem(
+                        icon = Icons.TwoTone.AutoAwesome,
+                        title = "温言", searchKey = "温言 风格 建议",
+                        subtitle = "按你定义的风格给出联想、补全和改写建议",
+                        onClick = { onNavigateToRoute(SettingsRoutes.Wenyan) },
+                        showArrow = true
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 56.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    )
                     // 首页这一行右边就是语音开关，点开关直接开关语音，点行进语音页（用户 10-20 要求恢复）。
                     var sttEnabled by remember(entryStatus.sttEnabled) { mutableStateOf(entryStatus.sttEnabled) }
                     SettingsToggleItem(

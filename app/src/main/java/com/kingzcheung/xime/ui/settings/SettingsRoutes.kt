@@ -27,6 +27,8 @@ object SettingsRoutes {
     const val Plugins = "plugins"
     const val PluginSettings = "plugin_settings"
     const val SmartPrediction = "smart_prediction"
+    /** 温言：风格化建议的调试与风格卡。 */
+    const val Wenyan = "wenyan"
     const val SpeechToText = "speech_to_text"
     const val About = "about"
     const val StorageSpace = "storage_space"
