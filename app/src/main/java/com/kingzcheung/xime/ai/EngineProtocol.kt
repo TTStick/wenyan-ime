@@ -27,8 +27,18 @@ object EngineProtocol {
     @Serializable
     data class StyleReflection(
         val id: Long = 0,
-        val op: String = "load_style",
+        // encodeDefaults = false 会把带默认值的字段省掉——op 被省掉，引擎就当成了 run。
+        // 这个字段必须显式写上。
+        @kotlinx.serialization.EncodeDefault val op: String = "load_style",
         val card: StyleCard? = null,
+    )
+
+    /** 整份风格卡同步：引擎会把不在列表里的卡删掉。 */
+    @Serializable
+    data class StyleSync(
+        val id: Long = 0,
+        @kotlinx.serialization.EncodeDefault val op: String = "set_styles",
+        val cards: List<StyleCard> = emptyList(),
     )
 
     @Serializable
@@ -79,6 +89,9 @@ object EngineProtocol {
 
     fun encodeStyle(card: StyleCard): String =
         json.encodeToString(StyleReflection.serializer(), StyleReflection(card = card))
+
+    fun encodeStyles(cards: List<StyleCard>): String =
+        json.encodeToString(StyleSync.serializer(), StyleSync(cards = cards))
 
     fun decodeEvent(line: String): Event? = runCatching {
         json.decodeFromString(Event.serializer(), line)

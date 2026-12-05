@@ -78,10 +78,8 @@ class AiEngineClient(private val socketPath: String) {
                 isDaemon = true
                 start()
             }
-            // 把风格卡推给引擎；同名会替换掉引擎里已有的。
-            for (card in cards) {
-                sender.execute { write(EngineProtocol.encodeStyle(card)) }
-            }
+            // 把整份风格卡推给引擎；引擎里多出来的会被删掉。
+            sender.execute { write(EngineProtocol.encodeStyles(cards)) }
             android.util.Log.d(tag, "连接成功，风格卡 ${cards.size} 张")
             true
         }.getOrElse {
@@ -151,10 +149,20 @@ class AiEngineClient(private val socketPath: String) {
         sender.execute { write(line) }
     }
 
+    /** 把整份风格卡推给引擎：不在列表里的会被删掉，已有的按 id 替换。 */
+    fun setStyles(cards: List<StyleCard>) {
+        val line = EngineProtocol.encodeStyles(cards)
+        android.util.Log.d(tag, "同步 ${cards.size} 张风格卡（${line.length} 字节）")
+        sender.execute { if (!write(line)) android.util.Log.w(tag, "风格卡同步发送失败") }
+    }
+
     /** 把一张风格卡推给引擎（同 id 会替换；引擎会顺带丢掉这张卡的提示词缓存）。 */
     fun pushStyle(card: StyleCard) {
         val line = EngineProtocol.encodeStyle(card)
-        sender.execute { write(line) }
+        android.util.Log.d(tag, "推风格卡 ${card.id}（${line.length} 字节）")
+        sender.execute {
+            if (!write(line)) android.util.Log.w(tag, "风格卡 ${card.id} 发送失败")
+        }
     }
 
     fun cancel(id: Long) {
@@ -215,7 +223,8 @@ class AiEngineClient(private val socketPath: String) {
                 val message = event.message ?: "引擎报错"
                 main.post { callback.onError(message) }
             }
-            else -> Unit
+            "style_loaded", "style_dropped", "warmup_started" -> Unit
+            else -> android.util.Log.d(tag, "收到没人认领的事件：${event.type} id=${event.id}")
         }
     }
 }

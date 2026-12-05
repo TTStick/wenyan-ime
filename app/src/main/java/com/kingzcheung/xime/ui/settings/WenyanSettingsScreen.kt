@@ -1,5 +1,6 @@
 package com.kingzcheung.xime.ui.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -7,136 +8,117 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.kingzcheung.xime.ai.AiEngineClient
-import com.kingzcheung.xime.ai.EngineProtocol
+import com.kingzcheung.xime.ai.StyleCard
 import com.kingzcheung.xime.ai.StyleCardStore
 import com.kingzcheung.xime.ai.WenyanEngine
 
 /**
- * 温言调试页：目前用来验证 App 与本机引擎的通路，以及看不同任务的实际输出。
- * 接入键盘以后，这张页面会改成风格卡编辑页。
+ * 温言主页：挑一张风格卡，或者去写一张新的。
+ * 「试着说一句」是给开发和调参用的试运行页。
  */
 @Composable
-fun WenyanSettingsContent(onBack: () -> Unit) {
+fun WenyanSettingsContent(
+    onBack: () -> Unit,
+    onEditCard: (String) -> Unit,
+    onOpenPlayground: () -> Unit,
+) {
     val context = LocalContext.current
     var cards by remember { mutableStateOf(StyleCardStore.load(context)) }
     var selectedId by remember { mutableStateOf(StyleCardStore.selectedId(context)) }
-    var text by remember { mutableStateOf("今天有点累") }
     var status by remember { mutableStateOf("未连接") }
-    var busy by remember { mutableStateOf(false) }
-    var results by remember { mutableStateOf(listOf<String>()) }
 
-    fun submit(task: String, action: String? = null) {
-        val client = WenyanEngine.client(context)
-        if (client == null) {
-            status = "引擎没有连接：先按 adb 命令把引擎起起来"
-            return
+    // 进页面就连一次；连上了再把当前这张卡热起来。
+    LaunchedEffect(Unit) {
+        WenyanEngine.connectAsync(context) { ok ->
+            status = if (ok) "已连接" else "未连接（引擎没起来？）"
+            if (ok) WenyanEngine.client(context)?.warmup(StyleCardStore.selectedId(context))
         }
-        busy = true
-        val start = System.currentTimeMillis()
-        client.run(
-            task = task, style = selectedId, text = text, action = action,
-            callback = object : AiEngineClient.Callback {
-                override fun onDone(items: List<EngineProtocol.Item>, usage: EngineProtocol.Usage?) {
-                    busy = false
-                    val cost = System.currentTimeMillis() - start
-                    val body = if (items.isEmpty()) "（没有候选）" else items.joinToString("\n") { item ->
-                        val marks = buildList {
-                            if (item.unsafe) add("记号丢失")
-                            if (item.banned) add("含禁词")
-                            if (item.copied) add("照抄示例")
-                            if (item.unchanged) add("与原句相同")
-                        }
-                        item.text + if (marks.isEmpty()) "" else "  [" + marks.joinToString("、") + "]"
-                    }
-                    val timing = usage?.let { "输入 ${it.promptTokens} token ${it.prefillMs.toInt()} ms，输出 ${it.generatedTokens} token ${it.decodeMs.toInt()} ms" } ?: ""
-                    results = listOf("$task · $cost ms$timing".trim()) + body.lines() + results
-                }
+    }
 
-                override fun onError(message: String) {
-                    busy = false
-                    status = message
-                }
-            },
-        )
+    fun pick(card: StyleCard) {
+        selectedId = card.id
+        StyleCardStore.select(context, card.id)
+        // 选完就把这张卡热起来，等下打字不用等前缀。
+        WenyanEngine.client(context)?.warmup(card.id)
     }
 
     KeyboardSettingsScaffold(title = "温言", onBack = onBack, preview = false) { modifier ->
         LazyColumn(
             modifier = modifier.fillMaxWidth(),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
-                Text("引擎状态：$status", style = MaterialTheme.typography.bodyMedium)
+                Text("引擎：$status", style = MaterialTheme.typography.bodyMedium)
+            }
+            item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = {
                         WenyanEngine.reset()
                         WenyanEngine.connectAsync(context) { ok ->
-                            status = if (ok) "已连接 ${WenyanEngine.socketPath(context)}" else "连不上 ${WenyanEngine.socketPath(context)}"
+                            status = if (ok) "已连接" else "连不上 ${WenyanEngine.socketPath(context)}"
                         }
                     }) { Text("连接引擎") }
-                    TextButton(onClick = { status = "套接字：${WenyanEngine.socketPath(context)}" }) { Text("看路径") }
+                    TextButton(onClick = {
+                        status = if (WenyanEngine.client(context) != null) "已连接" else "连不上"
+                    }) { Text("检查连接") }
                 }
             }
             item {
-                Text("风格卡", style = MaterialTheme.typography.titleSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    cards.forEach { card ->
-                        FilterChip(
-                            selected = card.id == selectedId,
-                            onClick = {
-                                selectedId = card.id
-                                StyleCardStore.select(context, card.id)
-                            },
-                            label = { Text(card.name.ifEmpty { card.id }) },
-                        )
+                Text("你说话的样子", style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(top = 8.dp))
+                Text("挑一张，键盘就照着它给建议。", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            items(cards.size) { index ->
+                val card = cards[index]
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { pick(card) }
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = card.id == selectedId, onClick = { pick(card) })
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(card.name.ifEmpty { card.id }, style = MaterialTheme.typography.bodyLarge)
+                        if (card.description.isNotBlank()) {
+                            Text(
+                                card.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                            )
+                        }
                     }
+                    TextButton(onClick = { onEditCard(card.id) }) { Text("编辑") }
                 }
             }
             item {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    label = { Text("试一试") },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                TextButton(onClick = {
+                    val card = StyleCardStore.newCard()
+                    StyleCardStore.upsert(context, card)
+                    cards = StyleCardStore.load(context)
+                    onEditCard(card.id)
+                }) { Text("再写一张") }
             }
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { submit("predict") }, enabled = !busy) { Text("联想") }
-                    Button(onClick = { submit("complete") }, enabled = !busy) { Text("补全") }
-                    Button(onClick = { submit("rewrite_last") }, enabled = !busy) { Text("改写") }
-                    Button(onClick = { submit("action", "更温柔") }, enabled = !busy) { Text("更温柔") }
-                }
-            }
-            if (busy) {
-                item { Row { CircularProgressIndicator(modifier = Modifier.padding(8.dp)) } }
-            }
-            item {
-                Row {
-                    Text("结果", style = MaterialTheme.typography.titleSmall)
-                    TextButton(onClick = { results = emptyList() }) { Text("清空") }
-                }
-            }
-            items(results) { line ->
-                Text(line, style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = onOpenPlayground) { Text("试着说一句（试运行）") }
             }
         }
     }

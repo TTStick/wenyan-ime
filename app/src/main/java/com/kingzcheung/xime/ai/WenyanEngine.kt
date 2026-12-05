@@ -74,8 +74,12 @@ object WenyanEngine {
 
     /** 风格卡改过以后推给引擎（引擎按 id 替换，并丢掉这张卡的提示词缓存）。 */
     fun syncStyles(context: Context) {
-        val c = client(context) ?: return
-        StyleCardStore.load(context).forEach { c.pushStyle(it) }
+        // 只推给已经连上的那个连接：这里多半在主线程上调用，不能顺手发起连接。
+        val c = connected(context) ?: run {
+            android.util.Log.w("WenyanEngine", "syncStyles：引擎没连上，稍后连接时再推")
+            return
+        }
+        c.setStyles(StyleCardStore.load(context))
     }
 
     fun reset() = synchronized(lock) {

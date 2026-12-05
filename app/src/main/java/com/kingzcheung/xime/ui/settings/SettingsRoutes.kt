@@ -27,8 +27,14 @@ object SettingsRoutes {
     const val Plugins = "plugins"
     const val PluginSettings = "plugin_settings"
     const val SmartPrediction = "smart_prediction"
-    /** 温言：风格化建议的调试与风格卡。 */
+    /** 温言：风格卡列表。 */
     const val Wenyan = "wenyan"
+    /** 温言：编辑一张风格卡。 */
+    const val WenyanStyle = "wenyan/style/{cardId}"
+    /** 温言：试运行。 */
+    const val WenyanPlayground = "wenyan/playground"
+
+    fun wenyanStyle(cardId: String) = "wenyan/style/$cardId"
     const val SpeechToText = "speech_to_text"
     const val About = "about"
     const val StorageSpace = "storage_space"

@@ -121,4 +121,28 @@ object StyleCardStore {
     }
 
     private const val KEY_SELECTED = "wenyan_selected_style"
+
+    /** 新增或替换一张卡（按 id 匹配）。 */
+    fun upsert(context: Context, card: StyleCard) {
+        val cards = load(context).toMutableList()
+        val index = cards.indexOfFirst { it.id == card.id }
+        if (index >= 0) cards[index] = card else cards.add(card)
+        save(context, cards)
+    }
+
+    /** 删掉一张卡；只剩一张时不允许删。返回是否删掉了。 */
+    fun delete(context: Context, id: String): Boolean {
+        val cards = load(context).toMutableList()
+        if (cards.size <= 1) return false
+        if (!cards.removeAll { it.id == id }) return false
+        save(context, cards)
+        if (selectedId(context) == id) select(context, cards.first().id)
+        return true
+    }
+
+    /** 新卡：id 稳定可读，不会和内置的撞。 */
+    fun newCard(): StyleCard {
+        val id = "my-" + System.currentTimeMillis().toString(36)
+        return StyleCard(id = id, name = "我的风格", description = "说说你希望自己说出来的样子")
+    }
 }

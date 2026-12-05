@@ -130,7 +130,20 @@ fun SettingsScreen(
             }
         }
         composable(SettingsRoutes.TypingStats) { TypingStatsScreen { navController.popBackStack() } }
-        composable(SettingsRoutes.Wenyan) { WenyanSettingsContent { navController.popBackStack() } }
+        composable(SettingsRoutes.Wenyan) {
+            WenyanSettingsContent(
+                onBack = { navController.popBackStack() },
+                onEditCard = { id -> navController.navigate(SettingsRoutes.wenyanStyle(id)) },
+                onOpenPlayground = { navController.navigate(SettingsRoutes.WenyanPlayground) },
+            )
+        }
+        composable(SettingsRoutes.WenyanStyle) { entry ->
+            val cardId = entry.arguments?.getString("cardId").orEmpty()
+            WenyanStyleEditorContent(cardId = cardId) { navController.popBackStack() }
+        }
+        composable(SettingsRoutes.WenyanPlayground) {
+            WenyanPlaygroundContent { navController.popBackStack() }
+        }
         composable(SettingsRoutes.HardwareKeyboard) { HardwareKeyboardSettingsContent { navController.popBackStack() } }
         composable("languages") {
             LanguageSettingsContent(onBack = { navController.popBackStack() },
