@@ -140,6 +140,17 @@ class AiEngineClient(private val socketPath: String) {
         return id
     }
 
+    /**
+     * 让引擎在后台把这张卡的前缀（联想 / 改写 / 润色 / 动作条）先算好。
+     * 第一次用一张卡时前缀要算一两秒，预热过就不用等。
+     */
+    fun warmup(style: String) {
+        if (!isConnected) return
+        val id = style.replace("\\", "\\\\").replace("\"", "\\\"")
+        val line = """{"op":"warmup","styles":["$id"]}"""
+        sender.execute { write(line) }
+    }
+
     /** 把一张风格卡推给引擎（同 id 会替换；引擎会顺带丢掉这张卡的提示词缓存）。 */
     fun pushStyle(card: StyleCard) {
         val line = EngineProtocol.encodeStyle(card)

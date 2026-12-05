@@ -76,7 +76,8 @@ class AiSuggestionController(
                 override fun onDone(items: List<Item>, usage: EngineProtocol.Usage?) {
                     if (mySeq != seq) return
                     inFlight = null
-                    val usable = items.filter { !it.banned && it.text.isNotBlank() }
+                    // 照抄风格卡示例和"改了跟没改一样"的都别摆出来。
+                    val usable = items.filter { !it.banned && !it.copied && !it.unchanged && it.text.isNotBlank() }
                         .map { AiSuggestionState.AiSuggestion(it.text, it.unsafe) }
                     _state.value = AiSuggestionState(
                         visible = usable.isNotEmpty(),

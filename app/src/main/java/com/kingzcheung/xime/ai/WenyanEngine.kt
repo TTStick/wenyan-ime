@@ -41,6 +41,8 @@ object WenyanEngine {
         val cards = StyleCardStore.load(context)
         client = if (fresh.connect(cards)) {
             connectedPath = path
+            // 连上就把当前这张卡的前缀热起来，第一次打字不用等。
+            fresh.warmup(StyleCardStore.selectedId(context))
             fresh
         } else {
             connectedPath = null

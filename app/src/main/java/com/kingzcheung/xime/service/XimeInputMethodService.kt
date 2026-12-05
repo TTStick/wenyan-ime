@@ -3308,12 +3308,15 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                 aiSuggestionState = aiSuggestion.state(),
                                 onAiSuggestionPick = { text ->
                                     val st = aiSuggestion.state().value
+                                    // 先收起再上屏：上屏会触发一次新的联想，晚收会把这次联想取消掉。
+                                    aiSuggestion.dismiss()
                                     if (st.kind == com.kingzcheung.xime.ai.AiSuggestionState.Kind.Rewrite) {
+                                        // 改写上屏后先安静，别紧接着建议再改一遍这句；等用户接着打字。
                                         replaceLastSentence(text)
+                                        aiSuggestion.dismiss()
                                     } else {
                                         commitTextAndPredict(text, isPaste = false)
                                     }
-                                    aiSuggestion.dismiss()
                                 },
                                 onAiSuggestionDismiss = { aiSuggestion.dismiss() },
                                 predictionTransition = if (settingsPreviewEditor) null else predictionManager.transitionPending,
@@ -6542,17 +6545,30 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     /** [chained]: [text] 是选中的联想词，接着出的联想要够有把握才出（[continuesAssociationChain]）。 */
-    /** 把光标前刚写完的那一句换成建议的写法（句末标点算在内）。 */
+    /** 把光标前刚写完的那一句换成建议的写法（连同结尾的句末标点一起换）。 */
     private fun replaceLastSentence(replacement: String) {
         val ic = currentInputConnection ?: return
         val before = runCatching { ic.getTextBeforeCursor(300, 0)?.toString() }.getOrNull().orEmpty()
-        if (before.isEmpty()) return
-        val start = before.indexOfLast { it in "。！？!?～~…\n" } + 1
-        val n = before.length - start
-        if (n <= 0) return
+        val text = before.trimEnd()
+        if (text.isEmpty()) {
+            commitTextAndPredict(replacement, isPaste = false)
+            return
+        }
+        // 光标一般停在句号后面：结尾的句末标点（可能连着好几个，比如「！？」）也算这一句的。
+        var end = text.length
+        while (end > 0 && text[end - 1] in sentenceEnds) end--
+        val head = text.substring(0, end)
+        val start = head.indexOfLast { it in sentenceEnds } + 1
+        val n = text.length - start
+        if (n <= 0) {
+            commitTextAndPredict(replacement, isPaste = false)
+            return
+        }
         ic.deleteSurroundingText(n, 0)
         commitTextAndPredict(replacement, isPaste = false)
     }
+
+    private val sentenceEnds = setOf('。', '！', '？', '!', '?', '～', '~', '…', '\n')
 
     internal fun commitTextAndPredict(text: String, isPaste: Boolean, allowPrediction: Boolean = true,
         caret: CommitCaret = CommitCaret.NONE, chained: Boolean = false): TextCommitResult {
