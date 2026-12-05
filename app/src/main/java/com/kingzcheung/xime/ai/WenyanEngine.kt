@@ -49,6 +49,12 @@ object WenyanEngine {
         return client
     }
 
+    /** 已经连上就返回客户端，否则返回 null；不会发起连接（主线程可以安全调用）。 */
+    fun connected(context: Context): AiEngineClient? = synchronized(lock) {
+        val path = socketPath(context)
+        client?.takeIf { it.isConnected && connectedPath == path }
+    }
+
     /** 引擎可能还没起来；在后台线程等一下再重试一次，结果回主线程。 */
     fun connectAsync(context: Context, done: (Boolean) -> Unit) {
         val app = context.applicationContext

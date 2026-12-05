@@ -366,6 +366,14 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     
     internal val uiState = mutableStateOf(InputUIState())
     internal val candidateState = mutableStateOf(CandidateState())
+
+    /** 温言建议条：上屏后停顿要联想，句末标点后要改写建议。 */
+    internal val aiSuggestion by lazy {
+        com.kingzcheung.xime.ai.AiSuggestionController(
+            cards = { com.kingzcheung.xime.ai.StyleCardStore.selected(this) },
+            client = { com.kingzcheung.xime.ai.WenyanEngine.connected(this) },
+        )
+    }
     internal val glideCandidatePreview = mutableStateOf("")
     internal val glideRimePreview = mutableStateOf<com.kingzcheung.xime.rime.RimeProcessResult?>(null)
     internal val glideEnglishPreview = mutableStateOf<com.kingzcheung.xime.ui.keyboard.GlideEnglishPreview?>(null)
@@ -2604,7 +2612,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 // Clipboard editing uses a separate popup and does not resize the keyboard.
                 // 与面板实际高度同一来源（toolPanelExtraHeight），否则容器比面板多/少一截，键盘被拉高。
                 // PASSIVE 纯展示面板走 Overlay 全屏覆盖（键盘窗口内容区），不撑高。
-                val toolPanelExtra = toolPanelAboveBar + preeditStripExtra
+                // 温言建议条：只在有建议时占一行，窗口和避让跟着它变。
+                val aiSuggestionExtra = if (aiSuggestion.state().value.visible) 40 else 0
+                val toolPanelExtra = toolPanelAboveBar + preeditStripExtra + aiSuggestionExtra
                 // Clipboard search adds its results and search panel above the keyboard like the tool panel.
                 // 窗口、应用避让和宿主盒子都只加底部留白不足的部分。
                 val overlayPanelExtra = toolPanelExtra + bottomRowExtra + com.kingzcheung.xime.ui.keyboard.clipboardSearchExtraHeight(
@@ -3295,6 +3305,17 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                         else -> CandidateState()
                                     })
                                 },
+                                aiSuggestionState = aiSuggestion.state(),
+                                onAiSuggestionPick = { text ->
+                                    val st = aiSuggestion.state().value
+                                    if (st.kind == com.kingzcheung.xime.ai.AiSuggestionState.Kind.Rewrite) {
+                                        replaceLastSentence(text)
+                                    } else {
+                                        commitTextAndPredict(text, isPaste = false)
+                                    }
+                                    aiSuggestion.dismiss()
+                                },
+                                onAiSuggestionDismiss = { aiSuggestion.dismiss() },
                                 predictionTransition = if (settingsPreviewEditor) null else predictionManager.transitionPending,
                                 glideCandidatePreview = glideCandidatePreview,
                                 glideRimePreview = glideRimePreview,
@@ -4567,6 +4588,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         if (SettingsPreferences.getPrefsPublic(this).getBoolean(AuxCodeController.AUTO_KEY, false))
             inputCommands.submit { keyRouter.auxCode.prepareDirect(refresh = true) }
         if (SettingsPreferences.isDeleteRecovery(this) && !isEditorRestricted()) DeletionHomophones.warmUp(this)
+        // 温言：在后台把引擎连上（连不上就算了，建议条不出现，不影响打字）。
+        if (!isEditorRestricted() && !com.kingzcheung.xime.settings.IncognitoState.active)
+            com.kingzcheung.xime.ai.WenyanEngine.connectAsync(this) {}
         // 进框时留下的引擎准备在这里做，排在下面「退出英文」前面（同一个引擎队列，先后执行）。
         pendingEditorPreparation?.let {
             pendingEditorPreparation = null
@@ -6518,6 +6542,18 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     /** [chained]: [text] 是选中的联想词，接着出的联想要够有把握才出（[continuesAssociationChain]）。 */
+    /** 把光标前刚写完的那一句换成建议的写法（句末标点算在内）。 */
+    private fun replaceLastSentence(replacement: String) {
+        val ic = currentInputConnection ?: return
+        val before = runCatching { ic.getTextBeforeCursor(300, 0)?.toString() }.getOrNull().orEmpty()
+        if (before.isEmpty()) return
+        val start = before.indexOfLast { it in "。！？!?～~…\n" } + 1
+        val n = before.length - start
+        if (n <= 0) return
+        ic.deleteSurroundingText(n, 0)
+        commitTextAndPredict(replacement, isPaste = false)
+    }
+
     internal fun commitTextAndPredict(text: String, isPaste: Boolean, allowPrediction: Boolean = true,
         caret: CommitCaret = CommitCaret.NONE, chained: Boolean = false): TextCommitResult {
         // Invalidate before delivery: a queued prediction or English completion must
@@ -6644,6 +6680,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             // 读到的末尾不是刚上屏的字时不信它，接着记住的上下文往后接。
             predictionManager.committedToEditor(delivered, before)
             if (!isPaste) predictionManager.recordInput(delivered)
+        }
+        if (!isPaste && !com.kingzcheung.xime.settings.IncognitoState.active) {
+            val ctx = runCatching { connection.getTextBeforeCursor(40, 0)?.toString() }.getOrNull()
+            if (!ctx.isNullOrBlank()) aiSuggestion.onCommit(ctx)
         }
         return TextCommitResult.ACCEPTED_HOST
     }

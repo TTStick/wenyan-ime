@@ -205,6 +205,11 @@ fun KeyboardView(
     /** 悬浮卡片外四角角标把手的热区（窗口坐标），宿主并进触摸区；角标没亮时为空表。 */
     onCornerHandlesPositioned: (List<android.graphics.Rect>) -> Unit = {},
     candidateState: State<CandidateState> = remember { mutableStateOf(CandidateState()) },
+    /** 温言：候选栏上方的建议条状态。 */
+    aiSuggestionState: State<com.kingzcheung.xime.ai.AiSuggestionState> =
+        remember { mutableStateOf(com.kingzcheung.xime.ai.AiSuggestionState()) },
+    onAiSuggestionPick: ((String) -> Unit)? = null,
+    onAiSuggestionDismiss: (() -> Unit)? = null,
     predictionTransition: kotlinx.coroutines.flow.StateFlow<Boolean>? = null,
     glideCandidatePreview: State<String> = remember { mutableStateOf("") },
     glideRimePreview: State<RimeProcessResult?> = remember { mutableStateOf(null) },
@@ -2009,6 +2014,17 @@ fun KeyboardView(
             )
             }
             }
+            }
+            // 温言建议条：只在有建议时出现，占在候选栏上面（高度会被下面的 Spacer 量进去）。
+            val aiState = aiSuggestionState.value
+            if (aiState.visible) {
+                AiSuggestionBar(
+                    state = aiState,
+                    textColor = candidateTextColor,
+                    accentColor = accentColor,
+                    onPick = { onAiSuggestionPick?.invoke(it) },
+                    onDismiss = { onAiSuggestionDismiss?.invoke() },
+                )
             }
             // 量候选栏的顶边：不占地方的标记，位置就是上面各栏加起来的高度。
             Spacer(Modifier.onPlaced { aboveCandidateBarPx.intValue = it.positionInParent().y.roundToInt() })

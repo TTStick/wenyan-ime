@@ -99,6 +99,8 @@ internal fun rememberImeKeyboardCallbacks(
                 }
                 // 按键落点统计（只有自用包在记）：空格、删除、回车这些键靠这里知道哪一下出了字。
                 com.kingzcheung.xime.stats.TouchStats.keyEmit(key)
+                // 一按键就把上一条建议收起来，免得挡住候选。
+                service.aiSuggestion.onUserTyping()
                 if (service.keyRouter.usesDirectFieldInput) {
                     service.keyRouter.handleKeyPress(key, isShifted)
                     return@keyPress
