@@ -25,6 +25,7 @@ apply(from = "build-logic/tasks-cangjie.gradle.kts")
 apply(from = "build-logic/tasks-char-coverage.gradle.kts")
 apply(from = "build-logic/tasks-t9-grammar.gradle.kts")
 apply(from = "build-logic/tasks-rime-manifest.gradle.kts")
+apply(from = "build-logic/tasks-wenyan-engine.gradle.kts")
 
 val preparePluginMarket by tasks.registering(Sync::class) {
     from(rootProject.file("store/plugins")) { into("plugin-market") }
@@ -86,6 +87,8 @@ android {
     sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/rime-manifest").get().asFile)
     sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/speech-assets").get().asFile)
     sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/builtin-sync-assets").get().asFile)
+    // libwenyan_engine.so (tasks-wenyan-engine.gradle.kts): 温言引擎，App 自己起停。
+    sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("generated/wenyan-jniLibs").get().asFile)
     compileSdk = libs.versions.androidCompileSdk.get().toInt()
 
     // JVM 单测中未 mock 的 Android 框架方法（如 android.util.Log）返回默认值而非抛异常，
