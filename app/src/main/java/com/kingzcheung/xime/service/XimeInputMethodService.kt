@@ -368,6 +368,13 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     internal val candidateState = mutableStateOf(CandidateState())
 
     /** 温言建议条：上屏后停顿要联想，句末标点后要改写建议。 */
+    internal val aiPolish by lazy {
+        com.kingzcheung.xime.ai.AiPolishController(
+            card = { com.kingzcheung.xime.ai.StyleCardStore.selected(this) },
+            client = { com.kingzcheung.xime.ai.WenyanEngine.connected(this) },
+        )
+    }
+
     internal val aiSuggestion by lazy {
         com.kingzcheung.xime.ai.AiSuggestionController(
             cards = { com.kingzcheung.xime.ai.StyleCardStore.selected(this) },
@@ -2614,7 +2621,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 // PASSIVE 纯展示面板走 Overlay 全屏覆盖（键盘窗口内容区），不撑高。
                 // 温言建议条：只在有建议时占一行，窗口和避让跟着它变。
                 val aiSuggestionExtra = if (aiSuggestion.state().value.visible) 40 else 0
-                val toolPanelExtra = toolPanelAboveBar + preeditStripExtra + aiSuggestionExtra
+                val aiPolishExtra = if (aiPolish.state().value.visible) {
+                    com.kingzcheung.xime.ui.keyboard.AI_POLISH_PANEL_DP
+                } else 0
+                val toolPanelExtra = toolPanelAboveBar + preeditStripExtra + aiSuggestionExtra + aiPolishExtra
                 // Clipboard search adds its results and search panel above the keyboard like the tool panel.
                 // 窗口、应用避让和宿主盒子都只加底部留白不足的部分。
                 val overlayPanelExtra = toolPanelExtra + bottomRowExtra + com.kingzcheung.xime.ui.keyboard.clipboardSearchExtraHeight(
@@ -3319,6 +3329,20 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                     }
                                 },
                                 onAiSuggestionDismiss = { aiSuggestion.dismiss() },
+                                aiPolishState = aiPolish.state(),
+                                onAiPolish = {
+                                    // 润色光标前的一整段（最多 600 字，再多前缀加输出放不下）。
+                                    val before = runCatching {
+                                        currentInputConnection?.getTextBeforeCursor(600, 0)?.toString()
+                                    }.getOrNull().orEmpty()
+                                    aiSuggestion.dismiss()
+                                    aiPolish.polish(before)
+                                },
+                                onAiPolishReplace = { result ->
+                                    val original = aiPolish.state().value.original
+                                    replacePolished(original, result)
+                                },
+                                onAiPolishDismiss = { aiPolish.dismiss() },
                                 predictionTransition = if (settingsPreviewEditor) null else predictionManager.transitionPending,
                                 glideCandidatePreview = glideCandidatePreview,
                                 glideRimePreview = glideRimePreview,
@@ -6466,6 +6490,11 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 } else {
                     outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_VISIBLE
                 }
+                if (com.kingzcheung.xime.ai.AiSuggestionController.debugTouch) {
+                    android.util.Log.d("WenyanTouch", "top=$reportedTop card=$card containerTop=${loc[1]} " +
+                        "h=${keyboardContainer.height} target=${keyboardContainer.layoutParams.height} " +
+                        "compact=${state.isCompact} floating=${state.isFloatingMode}")
+                }
             } else {
                 super.onComputeInsets(outInsets)
             }
@@ -6545,6 +6574,23 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     /** [chained]: [text] 是选中的联想词，接着出的联想要够有把握才出（[continuesAssociationChain]）。 */
+    /** 润色结果替换原文：只有光标前的内容还是原来那段时才整段替换，否则只在光标处插入。 */
+    private fun replacePolished(original: String, result: String) {
+        val ic = currentInputConnection ?: return
+        val before = runCatching {
+            if (original.isEmpty()) null else ic.getTextBeforeCursor(original.length, 0)?.toString()
+        }.getOrNull()
+        if (before == original) {
+            ic.beginBatchEdit()
+            ic.deleteSurroundingText(original.length, 0)
+            ic.commitText(result, 1)
+            ic.endBatchEdit()
+        } else {
+            ic.commitText(result, 1)
+        }
+        aiPolish.dismiss()
+    }
+
     /** 把光标前刚写完的那一句换成建议的写法（连同结尾的句末标点一起换）。 */
     private fun replaceLastSentence(replacement: String) {
         val ic = currentInputConnection ?: return

@@ -93,6 +93,10 @@ object EngineProtocol {
     fun encodeStyles(cards: List<StyleCard>): String =
         json.encodeToString(StyleSync.serializer(), StyleSync(cards = cards))
 
+    /** 单张卡的 JSON（写进 styles 目录给引擎启动时载入）。 */
+    fun cardJson(card: StyleCard): String =
+        json.encodeToString(StyleCard.serializer(), card)
+
     fun decodeEvent(line: String): Event? = runCatching {
         json.decodeFromString(Event.serializer(), line)
     }.getOrNull()

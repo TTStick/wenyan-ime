@@ -35,6 +35,7 @@ internal fun AiSuggestionBar(
     modifier: Modifier = Modifier,
     onPick: (String) -> Unit,
     onDismiss: () -> Unit,
+    onPolish: (() -> Unit)? = null,
 ) {
     if (!state.visible) return
     val scroll = rememberScrollState()
@@ -78,6 +79,16 @@ internal fun AiSuggestionBar(
                     )
                 }
             }
+        }
+        if (onPolish != null) {
+            Text(
+                text = "润色",
+                color = accentColor.copy(alpha = 0.8f),
+                fontSize = 12.sp,
+                modifier = Modifier
+                    .clickable { onPolish() }
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+            )
         }
         Text(
             text = "×",

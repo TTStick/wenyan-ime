@@ -57,7 +57,10 @@ object WenyanEngine {
         client?.takeIf { it.isConnected && connectedPath == path }
     }
 
-    /** 引擎可能还没起来；在后台线程等一下再重试一次，结果回主线程。 */
+    /**
+     * 引擎可能还没起来：在后台线程连三次；还连不上、而且已经导入了模型，
+     * 就把引擎拉起来再连（键盘第一次弹出时也能自愈）。
+     */
     fun connectAsync(context: Context, done: (Boolean) -> Unit) {
         val app = context.applicationContext
         Thread({
@@ -66,6 +69,11 @@ object WenyanEngine {
                 if (ok) return@repeat
                 ok = client(app) != null
                 if (!ok) Thread.sleep(250)
+            }
+            if (!ok && !EngineManager.isRunning() && EngineManager.model(app) != null) {
+                android.util.Log.d("WenyanEngine", "引擎没在跑，尝试自己拉起")
+                EngineManager.start(app)
+                ok = client(app) != null
             }
             val result = ok
             main.post { done(result) }
@@ -79,7 +87,9 @@ object WenyanEngine {
             android.util.Log.w("WenyanEngine", "syncStyles：引擎没连上，稍后连接时再推")
             return
         }
-        c.setStyles(StyleCardStore.load(context))
+        // 当前选中的卡放第一个：引擎会预热第一张，用户接下来打字用的就是它。
+        val selected = StyleCardStore.selectedId(context)
+        c.setStyles(StyleCardStore.load(context).sortedByDescending { it.id == selected })
     }
 
     fun reset() = synchronized(lock) {

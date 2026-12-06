@@ -1,5 +1,7 @@
 package com.kingzcheung.xime.ui.settings
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,6 +18,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -23,9 +26,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.kingzcheung.xime.ai.EngineManager
 import com.kingzcheung.xime.ai.StyleCard
 import com.kingzcheung.xime.ai.StyleCardStore
 import com.kingzcheung.xime.ai.WenyanEngine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+private fun queryDisplayName(context: android.content.Context, uri: android.net.Uri): String? =
+    runCatching {
+        context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+    }.getOrNull()
 
 /**
  * 温言主页：挑一张风格卡，或者去写一张新的。
@@ -41,6 +57,36 @@ fun WenyanSettingsContent(
     var cards by remember { mutableStateOf(StyleCardStore.load(context)) }
     var selectedId by remember { mutableStateOf(StyleCardStore.selectedId(context)) }
     var status by remember { mutableStateOf("未连接") }
+    var model by remember { mutableStateOf(EngineManager.model(context)) }
+    var busy by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+
+    // 选一个 .gguf 模型导进 App 私有目录（Android 上不能直接读 /data/local/tmp）。
+    val pickModel = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busy = true
+        note = "正在导入模型…"
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val name = queryDisplayName(context, uri) ?: "model.gguf"
+                    val target = File(EngineManager.modelDir(context), name)
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        target.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    target
+                }
+            }
+            busy = false
+            result.onSuccess {
+                model = EngineManager.model(context)
+                note = "模型已导入：${it.name}"
+            }.onFailure {
+                note = "导入失败：${it.message}"
+            }
+        }
+    }
 
     // 进页面就连一次；连上了再把当前这张卡热起来。
     LaunchedEffect(Unit) {
@@ -65,18 +111,42 @@ fun WenyanSettingsContent(
         ) {
             item {
                 Text("引擎：$status", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "模型：" + (model?.let { "${it.name}（${it.length() / 1024 / 1024} MB）" } ?: "还没有导入"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (note.isNotBlank()) {
+                    Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
             }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = {
-                        WenyanEngine.reset()
-                        WenyanEngine.connectAsync(context) { ok ->
-                            status = if (ok) "已连接" else "连不上 ${WenyanEngine.socketPath(context)}"
+                        scope.launch {
+                            busy = true
+                            note = "正在启动引擎…"
+                            val err = withContext(Dispatchers.IO) { EngineManager.start(context) }
+                            busy = false
+                            note = err ?: "引擎已启动"
+                            if (err == null) {
+                                WenyanEngine.reset()
+                                WenyanEngine.connectAsync(context) { ok ->
+                                    status = if (ok) "已连接" else "启动后连不上"
+                                }
+                            }
                         }
-                    }) { Text("连接引擎") }
+                    }, enabled = !busy) { Text("启动引擎") }
                     TextButton(onClick = {
-                        status = if (WenyanEngine.client(context) != null) "已连接" else "连不上"
-                    }) { Text("检查连接") }
+                        scope.launch {
+                            withContext(Dispatchers.IO) { EngineManager.stop() }
+                            WenyanEngine.reset()
+                            status = "已停止"
+                        }
+                    }) { Text("停止") }
+                    TextButton(onClick = { pickModel.launch(arrayOf("*/*")) }) {
+                        Text(if (model == null) "导入模型" else "换模型")
+                    }
                 }
             }
             item {

@@ -210,6 +210,12 @@ fun KeyboardView(
         remember { mutableStateOf(com.kingzcheung.xime.ai.AiSuggestionState()) },
     onAiSuggestionPick: ((String) -> Unit)? = null,
     onAiSuggestionDismiss: (() -> Unit)? = null,
+    /** 温言：全文润色面板。 */
+    aiPolishState: State<com.kingzcheung.xime.ai.AiPolishState> =
+        remember { mutableStateOf(com.kingzcheung.xime.ai.AiPolishState()) },
+    onAiPolish: (() -> Unit)? = null,
+    onAiPolishReplace: ((String) -> Unit)? = null,
+    onAiPolishDismiss: (() -> Unit)? = null,
     predictionTransition: kotlinx.coroutines.flow.StateFlow<Boolean>? = null,
     glideCandidatePreview: State<String> = remember { mutableStateOf("") },
     glideRimePreview: State<RimeProcessResult?> = remember { mutableStateOf(null) },
@@ -2024,6 +2030,17 @@ fun KeyboardView(
                     accentColor = accentColor,
                     onPick = { onAiSuggestionPick?.invoke(it) },
                     onDismiss = { onAiSuggestionDismiss?.invoke() },
+                    onPolish = onAiPolish,
+                )
+            }
+            val polishState = aiPolishState.value
+            if (polishState.visible) {
+                AiPolishPanel(
+                    state = polishState,
+                    textColor = candidateTextColor,
+                    accentColor = accentColor,
+                    onReplace = { onAiPolishReplace?.invoke(it) },
+                    onDismiss = { onAiPolishDismiss?.invoke() },
                 )
             }
             // 量候选栏的顶边：不占地方的标记，位置就是上面各栏加起来的高度。

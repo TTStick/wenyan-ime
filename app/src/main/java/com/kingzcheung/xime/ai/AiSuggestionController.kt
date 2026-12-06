@@ -61,8 +61,12 @@ class AiSuggestionController(
     }
 
     private fun request(context: String, rewrite: Boolean) {
-        val engine = client() ?: return
+        val engine = client() ?: run {
+            android.util.Log.d("WenyanAI", "建议跳过：引擎没连接")
+            return
+        }
         val card = cards()
+        android.util.Log.d("WenyanAI", "建议请求 ${if (rewrite) "rewrite" else "predict"} style=${card.id} text=${context.takeLast(12)}")
         val mySeq = ++seq
         _state.value = AiSuggestionState(visible = true, kind = if (rewrite) AiSuggestionState.Kind.Rewrite else AiSuggestionState.Kind.Predict, loading = true)
         val task = if (rewrite) "rewrite_last" else "predict"
@@ -79,6 +83,7 @@ class AiSuggestionController(
                     // 照抄风格卡示例和"改了跟没改一样"的都别摆出来。
                     val usable = items.filter { !it.banned && !it.copied && !it.unchanged && it.text.isNotBlank() }
                         .map { AiSuggestionState.AiSuggestion(it.text, it.unsafe) }
+                    android.util.Log.d("WenyanAI", "建议回来 ${items.size} 条，可用 ${usable.size} 条：${usable.joinToString(" / ") { it.text }}")
                     _state.value = AiSuggestionState(
                         visible = usable.isNotEmpty(),
                         kind = if (rewrite) AiSuggestionState.Kind.Rewrite else AiSuggestionState.Kind.Predict,
@@ -100,7 +105,9 @@ class AiSuggestionController(
         inFlight = null
     }
 
-    private companion object {
+    internal companion object {
+        /** 排查用：打印键盘上报的可触摸范围。平时关掉。 */
+        const val debugTouch = false
         const val CONTEXT_CHARS = 40
         const val PREDICT_DELAY_MS = 350L
         const val REWRITE_DELAY_MS = 600L
