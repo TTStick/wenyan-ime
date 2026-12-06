@@ -26,6 +26,7 @@ apply(from = "build-logic/tasks-char-coverage.gradle.kts")
 apply(from = "build-logic/tasks-t9-grammar.gradle.kts")
 apply(from = "build-logic/tasks-rime-manifest.gradle.kts")
 apply(from = "build-logic/tasks-wenyan-engine.gradle.kts")
+apply(from = "build-logic/tasks-wenyan-cards.gradle.kts")
 
 val preparePluginMarket by tasks.registering(Sync::class) {
     from(rootProject.file("store/plugins")) { into("plugin-market") }
@@ -89,6 +90,8 @@ android {
     sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/builtin-sync-assets").get().asFile)
     // libwenyan_engine.so (tasks-wenyan-engine.gradle.kts): 温言引擎，App 自己起停。
     sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("generated/wenyan-jniLibs").get().asFile)
+    // wenyan/*.json (tasks-wenyan-cards.gradle.kts): 内置风格卡，单一来源是 engine/styles。
+    sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/wenyan-assets").get().asFile)
     compileSdk = libs.versions.androidCompileSdk.get().toInt()
 
     // JVM 单测中未 mock 的 Android 框架方法（如 android.util.Log）返回默认值而非抛异常，

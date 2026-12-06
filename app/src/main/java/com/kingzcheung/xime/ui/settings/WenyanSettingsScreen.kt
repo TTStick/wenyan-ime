@@ -60,6 +60,7 @@ fun WenyanSettingsContent(
     var model by remember { mutableStateOf(EngineManager.model(context)) }
     var busy by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
+    var growth by remember { mutableStateOf(com.kingzcheung.xime.ai.WenyanStats.summary(context)) }
     val scope = rememberCoroutineScope()
 
     // 选一个 .gguf 模型导进 App 私有目录（Android 上不能直接读 /data/local/tmp）。
@@ -151,6 +152,26 @@ fun WenyanSettingsContent(
                     }) { Text("停止") }
                     TextButton(onClick = { pickModel.launch(arrayOf("*/*")) }) {
                         Text(if (model == null) "导入模型" else "换模型")
+                    }
+                }
+            }
+            if (growth.accepted > 0) {
+                item {
+                    Text("你在慢慢变成你想说的样子", style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.padding(top = 8.dp))
+                    Text(
+                        "采纳过 ${growth.accepted} 次建议，其中 ${growth.rewritten} 次是整句改写；" +
+                            "学会了 ${growth.learned} 种新说法。" +
+                            if (growth.nudgeShown > 0) {
+                                "提醒过 ${growth.nudgeShown} 次，你采纳了 ${growth.nudgeAccepted} 次。"
+                            } else ""
+                        ,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (growth.days > 1) {
+                        Text("第 ${growth.days} 天", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

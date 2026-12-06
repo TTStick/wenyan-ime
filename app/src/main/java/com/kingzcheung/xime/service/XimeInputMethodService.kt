@@ -379,6 +379,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         com.kingzcheung.xime.ai.AiSuggestionController(
             cards = { com.kingzcheung.xime.ai.StyleCardStore.selected(this) },
             client = { com.kingzcheung.xime.ai.WenyanEngine.connected(this) },
+            onNudgeShown = { com.kingzcheung.xime.ai.WenyanStats.nudgeShown(this) },
         )
     }
     internal val glideCandidatePreview = mutableStateOf("")
@@ -3308,7 +3309,13 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                 state = if (sampleLayout == null) kbState else kbState.copy(currentSchemaId = sampleLayout,
                                     isAsciiMode = sampleLayout == com.kingzcheung.xime.settings.InputModes.ENGLISH ||
                                         (settingsExample == KeyboardPanelLaunch.Example.Letters && sampleLayout == kbState.currentSchemaId && kbState.isAsciiMode)),
-                                candidateState = if (!settingsPreviewEditor) candidateState else remember(settingsExample) {
+                                candidateState = if (!settingsPreviewEditor) {
+                                    // 温言建议条出现时，把 Rime 自己的联想条压掉：同一位置两排建议，用户分不清信谁。
+                                    remember { androidx.compose.runtime.derivedStateOf {
+                                        val cs = candidateState.value
+                                        if (aiSuggestion.state().value.visible) cs.copy(associationCandidates = emptyList()) else cs
+                                    } }
+                                } else remember(settingsExample) {
                                     mutableStateOf(when (settingsExample) {
                                         KeyboardPanelLaunch.Example.Candidates -> previewCandidates
                                         KeyboardPanelLaunch.Example.Associations -> CandidateState(associationCandidates = listOf("早上好", "下午好", "晚上好"))
@@ -3318,35 +3325,56 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                 aiSuggestionState = aiSuggestion.state(),
                                 onAiSuggestionPick = { text ->
                                     val st = aiSuggestion.state().value
-                                    // 先收起再上屏：上屏会触发一次新的联想，晚收会把这次联想取消掉。
-                                    aiSuggestion.dismiss()
-                                    if (st.kind == com.kingzcheung.xime.ai.AiSuggestionState.Kind.Rewrite ||
-                                        st.kind == com.kingzcheung.xime.ai.AiSuggestionState.Kind.Nudge) {
-                                        // 改写/提醒：把这一句换成建议的说法，并记下「她选了这种说法」。
-                                        val original = lastSentenceBeforeCursor()
-                                        replaceLastSentence(text)
-                                        if (original.isNotBlank() && original != text) {
-                                            com.kingzcheung.xime.ai.StyleCardStore.learnPair(
-                                                this@XimeInputMethodService,
-                                                com.kingzcheung.xime.ai.StyleCardStore.selectedId(this@XimeInputMethodService),
-                                                original,
-                                                text,
-                                            )
-                                        }
+                                    if (st.kind == com.kingzcheung.xime.ai.AiSuggestionState.Kind.Praise) {
+                                        // 「像你了」只是轻轻肯定一下，点了就收起，不上屏。
                                         aiSuggestion.dismiss()
                                     } else {
-                                        commitTextAndPredict(text, isPaste = false)
+                                        // 采纳了：先记账（提醒的节流要复位），再收起。
+                                        aiSuggestion.noteAccepted()
+                                        // 先收起再上屏：上屏会触发一次新的联想，晚收会把这次联想取消掉。
+                                        aiSuggestion.dismiss()
+                                        val rewritten = st.kind == com.kingzcheung.xime.ai.AiSuggestionState.Kind.Rewrite ||
+                                            st.kind == com.kingzcheung.xime.ai.AiSuggestionState.Kind.Nudge
+                                        com.kingzcheung.xime.ai.WenyanStats.accepted(this@XimeInputMethodService, rewritten)
+                                        if (st.kind == com.kingzcheung.xime.ai.AiSuggestionState.Kind.Nudge) {
+                                            com.kingzcheung.xime.ai.WenyanStats.nudgeAccepted(this@XimeInputMethodService)
+                                        }
+                                        if (rewritten) {
+                                            // 改写/提醒：把这一句换成建议的说法，并记下「她选了这种说法」。
+                                            val original = lastSentenceBeforeCursor()
+                                            replaceLastSentence(text)
+                                            if (original.isNotBlank() && original != text) {
+                                                com.kingzcheung.xime.ai.StyleCardStore.learnPair(
+                                                    this@XimeInputMethodService,
+                                                    com.kingzcheung.xime.ai.StyleCardStore.selectedId(this@XimeInputMethodService),
+                                                    original,
+                                                    text,
+                                                )
+                                                com.kingzcheung.xime.ai.WenyanStats.learned(this@XimeInputMethodService)
+                                            }
+                                            aiSuggestion.dismiss()
+                                        } else {
+                                            commitTextAndPredict(text, isPaste = false)
+                                        }
                                     }
                                 },
                                 onAiSuggestionDismiss = { aiSuggestion.dismiss() },
                                 aiPolishState = aiPolish.state(),
                                 onAiPolish = {
-                                    // 润色光标前的一整段（最多 600 字，再多前缀加输出放不下）。
-                                    val before = runCatching {
-                                        currentInputConnection?.getTextBeforeCursor(600, 0)?.toString()
-                                    }.getOrNull().orEmpty()
-                                    aiSuggestion.dismiss()
-                                    aiPolish.polish(before)
+                                    if (isSecretEditor() || isEditorRestricted() ||
+                                        editorInputPolicy.directInput ||
+                                        com.kingzcheung.xime.settings.IncognitoState.active) {
+                                        // 密码框/隐身模式：不把这段文字交给引擎。
+                                        aiSuggestion.dismiss()
+                                        aiPolish.dismiss()
+                                    } else {
+                                        // 润色光标前的一整段（最多 600 字，再多前缀加输出放不下）。
+                                        val before = runCatching {
+                                            currentInputConnection?.getTextBeforeCursor(600, 0)?.toString()
+                                        }.getOrNull().orEmpty()
+                                        aiSuggestion.dismiss()
+                                        aiPolish.polish(before)
+                                    }
                                 },
                                 onAiPolishReplace = { result ->
                                     val original = aiPolish.state().value.original
@@ -4626,8 +4654,15 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             inputCommands.submit { keyRouter.auxCode.prepareDirect(refresh = true) }
         if (SettingsPreferences.isDeleteRecovery(this) && !isEditorRestricted()) DeletionHomophones.warmUp(this)
         // 温言：在后台把引擎连上（连不上就算了，建议条不出现，不影响打字）。
-        if (!isEditorRestricted() && !com.kingzcheung.xime.settings.IncognitoState.active)
+        // 密码框、隐私输入框、隐身模式下什么都不做，也不把光标前的文字读给引擎。
+        val wenyanAllowed = !isEditorRestricted() && !isSecretEditor() &&
+            !editorInputPolicy.directInput && !com.kingzcheung.xime.settings.IncognitoState.active
+        if (wenyanAllowed) {
             com.kingzcheung.xime.ai.WenyanEngine.connectAsync(this) {}
+        } else {
+            aiSuggestion.dismiss()
+            aiPolish.dismiss()
+        }
         // 进框时留下的引擎准备在这里做，排在下面「退出英文」前面（同一个引擎队列，先后执行）。
         pendingEditorPreparation?.let {
             pendingEditorPreparation = null
@@ -6597,13 +6632,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         val before = runCatching {
             currentInputConnection?.getTextBeforeCursor(300, 0)?.toString()
         }.getOrNull().orEmpty()
-        val text = before.trimEnd()
-        if (text.isEmpty()) return ""
-        var end = text.length
-        while (end > 0 && text[end - 1] in sentenceEnds) end--
-        val head = text.substring(0, end)
-        val start = head.indexOfLast { it in sentenceEnds } + 1
-        return text.substring(start)
+        return com.kingzcheung.xime.ai.Sentences.last(before)
     }
 
     /** 润色结果替换原文：只有光标前的内容还是原来那段时才整段替换，否则只在光标处插入。 */
@@ -6628,15 +6657,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         val ic = currentInputConnection ?: return
         val before = runCatching { ic.getTextBeforeCursor(300, 0)?.toString() }.getOrNull().orEmpty()
         val text = before.trimEnd()
-        if (text.isEmpty()) {
-            commitTextAndPredict(replacement, isPaste = false)
-            return
-        }
-        // 光标一般停在句号后面：结尾的句末标点（可能连着好几个，比如「！？」）也算这一句的。
-        var end = text.length
-        while (end > 0 && text[end - 1] in sentenceEnds) end--
-        val head = text.substring(0, end)
-        val start = head.indexOfLast { it in sentenceEnds } + 1
+        val start = com.kingzcheung.xime.ai.Sentences.lastStart(text)
         val n = text.length - start
         if (n <= 0) {
             commitTextAndPredict(replacement, isPaste = false)
@@ -6646,7 +6667,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         commitTextAndPredict(replacement, isPaste = false)
     }
 
-    private val sentenceEnds = setOf('。', '！', '？', '!', '?', '～', '~', '…', '\n')
+    private val sentenceEnds = com.kingzcheung.xime.ai.Sentences.ENDS
 
     internal fun commitTextAndPredict(text: String, isPaste: Boolean, allowPrediction: Boolean = true,
         caret: CommitCaret = CommitCaret.NONE, chained: Boolean = false): TextCommitResult {
@@ -6775,8 +6796,12 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             predictionManager.committedToEditor(delivered, before)
             if (!isPaste) predictionManager.recordInput(delivered)
         }
-        if (!isPaste && !com.kingzcheung.xime.settings.IncognitoState.active) {
-            val ctx = runCatching { connection.getTextBeforeCursor(40, 0)?.toString() }.getOrNull()
+        // 温言建议：只在中英文合适、非密码框、非直输、非隐身时给。
+        // 英文/数字输入找中文小模型只会给出没用的候选，地方也不对。
+        if (!isPaste && isChineseMode && !isEditorRestricted() && !isSecretEditor() &&
+            !editorInputPolicy.directInput && !com.kingzcheung.xime.settings.IncognitoState.active) {
+            // 联想看更长的上下文（写一段话时才知道主题）；引擎的前缀是缓存的，多算几十个 token 很便宜。
+            val ctx = runCatching { connection.getTextBeforeCursor(120, 0)?.toString() }.getOrNull()
             if (!ctx.isNullOrBlank()) aiSuggestion.onCommit(ctx)
         }
         return TextCommitResult.ACCEPTED_HOST

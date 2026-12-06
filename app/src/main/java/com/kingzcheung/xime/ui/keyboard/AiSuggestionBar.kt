@@ -50,6 +50,7 @@ internal fun AiSuggestionBar(
             text = when (state.kind) {
                 AiSuggestionState.Kind.Rewrite -> "改写"
                 AiSuggestionState.Kind.Nudge -> "这么说？"
+                AiSuggestionState.Kind.Praise -> "温言"
                 else -> "温言"
             },
             color = accentColor,
@@ -84,7 +85,8 @@ internal fun AiSuggestionBar(
                 }
             }
         }
-        if (onPolish != null) {
+        // 「像你了」只是肯定，不需要润色入口。
+        if (onPolish != null && state.kind != AiSuggestionState.Kind.Praise) {
             Text(
                 text = "润色",
                 color = accentColor.copy(alpha = 0.8f),
