@@ -19,6 +19,13 @@ data class StyleCard(
     val avoid: List<String> = emptyList(),
     /** 绝对不能出现的词。 */
     val banned: List<String> = emptyList(),
+    /**
+     * 改变力度：gentle 只轻轻托一下；clear 该提醒的时候提醒；bold 大胆带着你往这个风格走。
+     * 对应引擎请求里的 strength（light / medium / strong）。
+     */
+    val intensity: String = "clear",
+    /** 用户采纳过的改写：「原来是这么说的 → 后来这么说了」。慢慢变成它模仿的对象。 */
+    val learned: List<ExamplePair> = emptyList(),
     val dials: Dials = Dials(),
     val addressing: Addressing = Addressing(),
 ) {

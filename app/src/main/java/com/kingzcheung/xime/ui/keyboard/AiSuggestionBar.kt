@@ -47,7 +47,11 @@ internal fun AiSuggestionBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = if (state.kind == AiSuggestionState.Kind.Rewrite) "改写" else "温言",
+            text = when (state.kind) {
+                AiSuggestionState.Kind.Rewrite -> "改写"
+                AiSuggestionState.Kind.Nudge -> "这么说？"
+                else -> "温言"
+            },
             color = accentColor,
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium,

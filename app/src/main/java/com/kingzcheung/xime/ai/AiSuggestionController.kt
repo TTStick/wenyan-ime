@@ -16,7 +16,7 @@ data class AiSuggestionState(
     val items: List<AiSuggestion> = emptyList(),
     val loading: Boolean = false,
 ) {
-    enum class Kind { None, Predict, Rewrite }
+    enum class Kind { None, Predict, Rewrite, Nudge }
 
     data class AiSuggestion(val text: String, val unsafe: Boolean = false)
 }
@@ -50,8 +50,24 @@ class AiSuggestionController(
         cancelInFlight()
         main.removeCallbacksAndMessages(null)
         val trimmed = context.takeLast(CONTEXT_CHARS)
+        // 这句话明显不像她？先给「要不要这样说」，比接着联想有用。
+        if (StyleNudge.shouldNudge(lastSentence(trimmed), cards())) {
+            android.util.Log.d("WenyanAI", "偏离风格，提醒一下：${trimmed.takeLast(16)}")
+            main.postDelayed({ request(trimmed, rewrite = true, nudge = true) }, NUDGE_DELAY_MS)
+            return
+        }
         val sentenceEnd = trimmed.lastOrNull() in SENTENCE_ENDS
         main.postDelayed({ request(trimmed, rewrite = sentenceEnd) }, if (sentenceEnd) REWRITE_DELAY_MS else PREDICT_DELAY_MS)
+    }
+
+    /** 光标前最后一句（含结尾标点），提醒时判断的是这一句。 */
+    private fun lastSentence(text: String): String {
+        val t = text.trimEnd()
+        var end = t.length
+        while (end > 0 && t[end - 1] in SENTENCE_ENDS) end--
+        val head = t.substring(0, end)
+        val start = head.indexOfLast { it in SENTENCE_ENDS } + 1
+        return t.substring(start)
     }
 
     fun dismiss() {
@@ -60,37 +76,55 @@ class AiSuggestionController(
         _state.value = AiSuggestionState()
     }
 
-    private fun request(context: String, rewrite: Boolean) {
+    private fun request(context: String, rewrite: Boolean, nudge: Boolean = false) {
         val engine = client() ?: run {
             android.util.Log.d("WenyanAI", "建议跳过：引擎没连接")
             return
         }
         val card = cards()
-        android.util.Log.d("WenyanAI", "建议请求 ${if (rewrite) "rewrite" else "predict"} style=${card.id} text=${context.takeLast(12)}")
+        // 力度：温和只轻轻托一下，明显按需提醒，激进就大胆带着走。
+        val strength = when (card.intensity) {
+            "gentle" -> "light"
+            "bold" -> "strong"
+            else -> "medium"
+        }
+        val bold = card.intensity == "bold"
+        android.util.Log.d("WenyanAI", "建议请求 ${if (rewrite) "rewrite" else "predict"} style=${card.id} " +
+            "强度=$strength${if (nudge) "（提醒）" else ""} text=${context.takeLast(12)}")
         val mySeq = ++seq
-        _state.value = AiSuggestionState(visible = true, kind = if (rewrite) AiSuggestionState.Kind.Rewrite else AiSuggestionState.Kind.Predict, loading = true)
+        val kind = when {
+            nudge -> AiSuggestionState.Kind.Nudge
+            rewrite -> AiSuggestionState.Kind.Rewrite
+            else -> AiSuggestionState.Kind.Predict
+        }
+        _state.value = AiSuggestionState(visible = true, kind = kind, loading = true)
         val task = if (rewrite) "rewrite_last" else "predict"
         inFlight = engine.run(
             task = task,
             style = card.id,
             text = context,
-            n = if (rewrite) 2 else 3,
-            maxTokens = if (rewrite) 32 else 10,
+            n = if (rewrite) (if (bold) 3 else 2) else 3,
+            strength = strength,
+            maxTokens = if (rewrite) (if (bold) 48 else 32) else (if (bold) 16 else 10),
             callback = object : AiEngineClient.Callback {
                 override fun onDone(items: List<Item>, usage: EngineProtocol.Usage?) {
                     if (mySeq != seq) return
                     inFlight = null
                     // 照抄示例、"改了跟没改一样"、以及弄丢了数字/时间的（unsafe）都不摆出来：
                     // 宁可这次没有建议，也不能给一个把 18:30 说成三点的候选。
-                    val usable = items.filter {
+                    var usable = items.filter {
                         !it.banned && !it.copied && !it.unchanged && !it.unsafe && it.text.isNotBlank()
                     }
-                        .map { AiSuggestionState.AiSuggestion(it.text, it.unsafe) }
-                    android.util.Log.d("WenyanAI", "建议回来 ${items.size} 条，可用 ${usable.size} 条：${usable.joinToString(" / ") { it.text }}")
+                    // 有像样的候选时，把「呀」「～」这种一个字的丢掉，别占着位置。
+                    if (usable.any { it.text.length >= 3 }) {
+                        usable = usable.filter { it.text.length >= 2 }
+                    }
+                    val mapped = usable.map { AiSuggestionState.AiSuggestion(it.text, it.unsafe) }
+                    android.util.Log.d("WenyanAI", "建议回来 ${items.size} 条，可用 ${mapped.size} 条：${mapped.joinToString(" / ") { it.text }}")
                     _state.value = AiSuggestionState(
-                        visible = usable.isNotEmpty(),
-                        kind = if (rewrite) AiSuggestionState.Kind.Rewrite else AiSuggestionState.Kind.Predict,
-                        items = usable,
+                        visible = mapped.isNotEmpty(),
+                        kind = kind,
+                        items = mapped,
                     )
                 }
 
@@ -114,6 +148,7 @@ class AiSuggestionController(
         const val CONTEXT_CHARS = 40
         const val PREDICT_DELAY_MS = 350L
         const val REWRITE_DELAY_MS = 600L
+        const val NUDGE_DELAY_MS = 250L
         val SENTENCE_ENDS = setOf('。', '！', '？', '!', '?', '～', '~', '…')
     }
 }

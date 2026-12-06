@@ -92,7 +92,12 @@ fun WenyanSettingsContent(
     LaunchedEffect(Unit) {
         WenyanEngine.connectAsync(context) { ok ->
             status = if (ok) "已连接" else "未连接（引擎没起来？）"
-            if (ok) WenyanEngine.client(context)?.warmup(StyleCardStore.selectedId(context))
+            if (ok) {
+                // 学到的说法攒在本地，进这一页时一次性推给引擎。
+                WenyanEngine.syncStyles(context)
+                StyleCardStore.markLearnedSynced(context)
+                WenyanEngine.client(context)?.warmup(StyleCardStore.selectedId(context))
+            }
         }
     }
 

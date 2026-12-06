@@ -50,6 +50,7 @@ fun WenyanStyleEditorContent(cardId: String, onBack: () -> Unit) {
     var self by rememberSaveable { mutableStateOf(existing.addressing.self) }
     var partner by rememberSaveable { mutableStateOf(existing.addressing.partner) }
     var length by rememberSaveable { mutableStateOf(existing.dials.length) }
+    var intensity by rememberSaveable { mutableStateOf(existing.intensity) }
     var pairs by remember { mutableStateOf(existing.pairs) }
 
     var gentle by rememberSaveable { mutableStateOf(existing.dials.gentle) }
@@ -69,6 +70,7 @@ fun WenyanStyleEditorContent(cardId: String, onBack: () -> Unit) {
         prefer = lines(prefer),
         avoid = lines(avoid),
         banned = lines(banned),
+        intensity = intensity,
         dials = existing.dials.copy(
             gentle = gentle, formal = formal, intimate = intimate,
             lively = lively, particles = particles, emoji = emoji, length = length,
@@ -185,6 +187,23 @@ fun WenyanStyleEditorContent(cardId: String, onBack: () -> Unit) {
                 )
             }
             item {
+                Text("改变力度", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "温和：只换语气词，不动你的话。明显：该提醒的时候提醒。激进：大胆换成她想说的样子。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("gentle" to "温和", "clear" to "明显", "bold" to "激进").forEach { (value, label) ->
+                        FilterChip(
+                            selected = intensity == value,
+                            onClick = { intensity = value },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+            }
+            item {
                 Text("语气刻度", style = MaterialTheme.typography.titleSmall)
             }
             item { DialSlider("温柔", gentle) { gentle = it } }
@@ -222,6 +241,28 @@ fun WenyanStyleEditorContent(cardId: String, onBack: () -> Unit) {
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                     )
+                }
+            }
+            if (!isNew && existing.learned.isNotEmpty()) {
+                item {
+                    Text("温言学到过的说法（${existing.learned.size} 条）", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "你每次采纳改写，它都会记下来，慢慢更像你自己的说法。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                items(existing.learned.size) { index ->
+                    val pair = existing.learned[index]
+                    Text(pair.from, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("→ ${pair.to}", style = MaterialTheme.typography.bodyMedium)
+                }
+                item {
+                    TextButton(onClick = {
+                        StyleCardStore.clearLearned(context, existing.id)
+                        onBack()
+                    }) { Text("忘掉这些", color = MaterialTheme.colorScheme.error) }
                 }
             }
             if (!isNew && StyleCardStore.load(context).size > 1) {

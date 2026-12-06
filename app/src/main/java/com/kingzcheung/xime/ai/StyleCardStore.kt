@@ -38,6 +38,10 @@ object StyleCardStore {
                 StyleCard.ExamplePair("你怎么又这样", "你这样我有点难过，我们能聊聊吗"),
                 StyleCard.ExamplePair("好的", "好呀"),
                 StyleCard.ExamplePair("我知道了", "我知道啦，谢谢你"),
+                // 命令句 → 先说自己的情况，再提出请求。
+                StyleCard.ExamplePair("快点给我发过来", "我这边等着用，方便的话现在发我一下好不好？"),
+                StyleCard.ExamplePair("这个你必须今天给我", "这个今天能给我吗？我这边有点赶"),
+                StyleCard.ExamplePair("你怎么还不回我", "我有点担心，你看到消息回我一下好不好"),
             ),
             prefer = listOf("先接住对方的情绪，再说事情", "多用「我」开头说自己的感受，少指责对方"),
             avoid = listOf("命令句", "反问句", "阴阳怪气"),
@@ -80,6 +84,9 @@ object StyleCardStore {
                     "想问一下那个东西好了没？不着急，你方便的时候告诉我就好",
                 ),
                 StyleCard.ExamplePair("算了算了随便你吧", "我还是希望你能告诉我，这对我挺重要的"),
+                // 立场不放软，但把「你必须」换成说清楚原因 + 明确的请求。
+                StyleCard.ExamplePair("这个你必须今天给我", "这个我今天就要用，麻烦你在下班前给我"),
+                StyleCard.ExamplePair("快点", "麻烦尽快一下，我这边在等"),
             ),
             prefer = listOf("把想说的话直接说出来，再配上温和的语气", "拒绝的时候说清楚原因，不用一直道歉"),
             avoid = listOf("反复道歉", "讨好", "含糊其辞"),
@@ -121,6 +128,7 @@ object StyleCardStore {
     }
 
     private const val KEY_SELECTED = "wenyan_selected_style"
+    private const val KEY_LEARNED_PENDING = "wenyan_learned_pending"
 
     /** 新增或替换一张卡（按 id 匹配）。 */
     fun upsert(context: Context, card: StyleCard) {
@@ -138,6 +146,43 @@ object StyleCardStore {
         save(context, cards)
         if (selectedId(context) == id) select(context, cards.first().id)
         return true
+    }
+
+    /** 记一条采纳的改写（同一句子只留最新的一条），最多 20 条。 */
+    fun learnPair(context: Context, cardId: String, from: String, to: String) {
+        val a = from.trim()
+        val b = to.trim()
+        if (a.isEmpty() || b.isEmpty() || a == b) return
+        val cards = load(context).toMutableList()
+        val index = cards.indexOfFirst { it.id == cardId }
+        if (index < 0) return
+        val card = cards[index]
+        val learned = (card.learned.filterNot { it.from == a } + StyleCard.ExamplePair(a, b)).takeLast(20)
+        cards[index] = card.copy(learned = learned)
+        save(context, cards)
+        bumpLearned(context)
+    }
+
+    /** 清掉学到的说法。 */
+    fun clearLearned(context: Context, cardId: String) {
+        val cards = load(context).toMutableList()
+        val index = cards.indexOfFirst { it.id == cardId }
+        if (index < 0) return
+        cards[index] = cards[index].copy(learned = emptyList())
+        save(context, cards)
+    }
+
+    /** 距上次同步学到的说法，又积累了几条。 */
+    fun learnedSinceSync(context: Context): Int =
+        SettingsPreferences.getPrefsPublic(context).getInt(KEY_LEARNED_PENDING, 0)
+
+    fun markLearnedSynced(context: Context) {
+        SettingsPreferences.getPrefsPublic(context).edit().putInt(KEY_LEARNED_PENDING, 0).apply()
+    }
+
+    private fun bumpLearned(context: Context) {
+        val n = learnedSinceSync(context) + 1
+        SettingsPreferences.getPrefsPublic(context).edit().putInt(KEY_LEARNED_PENDING, n).apply()
     }
 
     /** 新卡：id 稳定可读，不会和内置的撞。 */

@@ -3320,9 +3320,19 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                     val st = aiSuggestion.state().value
                                     // 先收起再上屏：上屏会触发一次新的联想，晚收会把这次联想取消掉。
                                     aiSuggestion.dismiss()
-                                    if (st.kind == com.kingzcheung.xime.ai.AiSuggestionState.Kind.Rewrite) {
-                                        // 改写上屏后先安静，别紧接着建议再改一遍这句；等用户接着打字。
+                                    if (st.kind == com.kingzcheung.xime.ai.AiSuggestionState.Kind.Rewrite ||
+                                        st.kind == com.kingzcheung.xime.ai.AiSuggestionState.Kind.Nudge) {
+                                        // 改写/提醒：把这一句换成建议的说法，并记下「她选了这种说法」。
+                                        val original = lastSentenceBeforeCursor()
                                         replaceLastSentence(text)
+                                        if (original.isNotBlank() && original != text) {
+                                            com.kingzcheung.xime.ai.StyleCardStore.learnPair(
+                                                this@XimeInputMethodService,
+                                                com.kingzcheung.xime.ai.StyleCardStore.selectedId(this@XimeInputMethodService),
+                                                original,
+                                                text,
+                                            )
+                                        }
                                         aiSuggestion.dismiss()
                                     } else {
                                         commitTextAndPredict(text, isPaste = false)
@@ -5261,6 +5271,14 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        // 攒够几条「学到的说法」就推给引擎（不打断打字；推卡会让这张卡的前缀重算一次）。
+        if (com.kingzcheung.xime.ai.StyleCardStore.learnedSinceSync(this) >= 3) {
+            val app = applicationContext
+            Thread({
+                com.kingzcheung.xime.ai.WenyanEngine.syncStyles(app)
+                com.kingzcheung.xime.ai.StyleCardStore.markLearnedSynced(app)
+            }, "wenyan-learn-sync").start()
+        }
         keyRouter.cancelPendingSendFallback()
         com.kingzcheung.xime.ui.keyboard.KeyPressOrder.discardDeferredTaps()
         keyRouter.dismissDeletionRecovery()
@@ -6574,6 +6592,20 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     /** [chained]: [text] 是选中的联想词，接着出的联想要够有把握才出（[continuesAssociationChain]）。 */
+    /** 光标前最后一句（含结尾的句末标点）。 */
+    private fun lastSentenceBeforeCursor(): String {
+        val before = runCatching {
+            currentInputConnection?.getTextBeforeCursor(300, 0)?.toString()
+        }.getOrNull().orEmpty()
+        val text = before.trimEnd()
+        if (text.isEmpty()) return ""
+        var end = text.length
+        while (end > 0 && text[end - 1] in sentenceEnds) end--
+        val head = text.substring(0, end)
+        val start = head.indexOfLast { it in sentenceEnds } + 1
+        return text.substring(start)
+    }
+
     /** 润色结果替换原文：只有光标前的内容还是原来那段时才整段替换，否则只在光标处插入。 */
     private fun replacePolished(original: String, result: String) {
         val ic = currentInputConnection ?: return
