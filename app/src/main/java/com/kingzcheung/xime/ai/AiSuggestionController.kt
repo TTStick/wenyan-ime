@@ -80,8 +80,11 @@ class AiSuggestionController(
                 override fun onDone(items: List<Item>, usage: EngineProtocol.Usage?) {
                     if (mySeq != seq) return
                     inFlight = null
-                    // 照抄风格卡示例和"改了跟没改一样"的都别摆出来。
-                    val usable = items.filter { !it.banned && !it.copied && !it.unchanged && it.text.isNotBlank() }
+                    // 照抄示例、"改了跟没改一样"、以及弄丢了数字/时间的（unsafe）都不摆出来：
+                    // 宁可这次没有建议，也不能给一个把 18:30 说成三点的候选。
+                    val usable = items.filter {
+                        !it.banned && !it.copied && !it.unchanged && !it.unsafe && it.text.isNotBlank()
+                    }
                         .map { AiSuggestionState.AiSuggestion(it.text, it.unsafe) }
                     android.util.Log.d("WenyanAI", "建议回来 ${items.size} 条，可用 ${usable.size} 条：${usable.joinToString(" / ") { it.text }}")
                     _state.value = AiSuggestionState(
