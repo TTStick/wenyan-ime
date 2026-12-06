@@ -1,3 +1,10 @@
+> **这是「温言」的开发分支。** 温言是一个端侧 AI 输入法：用你自己定义的风格卡，在打字时给联想、补全、整句改写和全文润色建议，模型跑在手机里，不联网。
+>
+> - 衍生自 [CyIME](https://github.com/Cyletix/CyIME)（GPL-3.0），保留原许可证与全部上游历史；输入法主体、词库和键盘功能都来自上游
+> - 温言自己的代码在 `app/src/main/java/com/kingzcheung/xime/ai/`、`ui/keyboard/AiSuggestionBar.kt`、`AiPolishPanel.kt`、`ui/settings/Wenyan*.kt`
+> - 引擎（C++ / llama.cpp）在另一个仓库：[wenyan](https://github.com/TTStick/wenyan)
+> - 这是个人开发分支，仍带着上游的图标与主题资源；对外分发二进制之前会换成自己的品牌资产
+
 <h1 align="center">CyIME</h1>
 
 <p align="center">
